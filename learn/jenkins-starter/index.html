@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Deploy a static website with Jenkins, Docker, and Apache. Follow this beginner-friendly freestyle job tutorial.">
+    <meta name="theme-color" content="#f7f1da">
+    <title>Jenkins Starter: Deploy a Website with Docker</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="../../styles.css" rel="stylesheet">
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="../../index.html" aria-label="Jenkins Start home">
+        <span class="brand-mark" aria-hidden="true">J</span>
+        Jenkins Start
+      </a>
+      <nav class="site-nav" aria-label="Main navigation">
+        <a href="../../index.html">Home</a>
+        <a href="./" aria-current="page">Learn</a>
+        <a class="nav-cta" href="../../contact.html">Get help <span aria-hidden="true">↗</span></a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="learn-hero container" aria-labelledby="page-title">
+        <span class="eyebrow">Jenkins starter guide</span>
+        <h1 id="page-title">Deploy your first website with Jenkins.</h1>
+        <p>Run Jenkins and Apache in Docker, connect a GitHub repository, and automate deployment with a freestyle job.</p>
+      </section>
+
+      <div class="learn-layout container">
+        <nav class="learn-toc" aria-label="On this page">
+          <h2>In this guide</h2>
+          <ol>
+            <li><a href="#prerequisites">Before you begin</a></li>
+            <li><a href="#prepare-repo">Prepare your repository</a></li>
+            <li><a href="#start-jenkins">Start Jenkins</a></li>
+            <li><a href="#start-apache">Start Apache</a></li>
+            <li><a href="#share-volume">Share the site volume</a></li>
+            <li><a href="#create-job">Create the job</a></li>
+            <li><a href="#verify">Verify deployment</a></li>
+            <li><a href="#troubleshooting">Troubleshooting</a></li>
+            <li><a href="#cleanup">Clean up</a></li>
+          </ol>
+        </nav>
+
+        <article class="learn-article">
+          <section class="learn-step" id="prerequisites" aria-labelledby="prerequisites-title">
+            <h2 id="prerequisites-title">Before you begin</h2>
+            <p>This walkthrough deploys a static site from GitHub to Apache. Jenkins checks the repository for changes and copies the site files to a shared Docker volume that Apache serves.</p>
+            <ul>
+              <li>Docker (or Podman)</li>
+              <li>Git and a GitHub account</li>
+              <li>A GitHub repository containing the site files</li>
+            </ul>
+            <div class="learn-callout">
+              <p>The examples use Docker. With Podman, replace <code>docker</code> with <code>podman</code> in the commands.</p>
+            </div>
+            <p>The setup uses two named volumes: <code>jenkins_home</code> keeps Jenkins configuration, and <code>website_data</code> holds the deployed files shared with Apache.</p>
+          </section>
+
+          <section class="learn-step" id="prepare-repo" aria-labelledby="prepare-repo-title">
+            <h2 id="prepare-repo-title">1. Prepare your site repository</h2>
+            <p>From the project directory, create a GitHub repository and push the site to its <code>main</code> branch. Replace the placeholders with your GitHub username and repository name.</p>
+            <pre><code>git init -b main
+git add .
+git commit -m "Initial Jenkins starter site"
+git remote add origin https://github.com/&lt;username&gt;/&lt;repository&gt;.git
+git push -u origin main</code></pre>
+            <p>Include the pages, stylesheet, and static assets you want Jenkins to deploy, such as <code>index.html</code>, <code>contact.html</code>, <code>styles.css</code>, <code>learn/</code>, and <code>static/</code>.</p>
+            <div class="learn-callout">
+              <p><strong>Private repository?</strong> Add a username and GitHub personal access token in Jenkins under <strong>Manage Jenkins → Credentials</strong>. Select those credentials in the job's Git configuration; don't put a token in the repository URL or build script.</p>
+            </div>
+          </section>
+
+          <section class="learn-step" id="start-jenkins" aria-labelledby="start-jenkins-title">
+            <h2 id="start-jenkins-title">2. Start Jenkins</h2>
+            <p>Create a persistent volume, then run Jenkins with its web interface on port <code>8080</code>:</p>
+            <pre><code>docker volume create jenkins_home
+docker run -d \
+  --name jenkins \
+  -p 8080:8080 \
+  -p 50000:50000 \
+  -v jenkins_home:/var/jenkins_home \
+  jenkins/jenkins:slim-jdk25</code></pre>
+            <p>Open <a href="http://localhost:8080">http://localhost:8080</a> and follow the setup wizard. Retrieve the initial administrator password with:</p>
+            <pre><code>docker exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword</code></pre>
+            <ol>
+              <li>Enter the generated password.</li>
+              <li>Choose <strong>Install suggested plugins</strong>, or install plugins manually.</li>
+              <li>Create your Jenkins administrator account.</li>
+              <li>Confirm <code>http://localhost:8080</code> as the Jenkins URL.</li>
+            </ol>
+            <div class="learn-callout">
+              <p>This walkthrough uses the Git source control option, so make sure the Jenkins Git plugin is installed.</p>
+            </div>
+          </section>
+
+          <section class="learn-step" id="start-apache" aria-labelledby="start-apache-title">
+            <h2 id="start-apache-title">3. Start Apache</h2>
+            <p>Create a volume for the website and start Apache with that volume mounted in its document root:</p>
+            <pre><code>docker volume create website_data
+docker run -d \
+  --name apache-web \
+  -p 8081:80 \
+  -v website_data:/usr/local/apache2/htdocs/test-site \
+  httpd:alpine</code></pre>
+            <p>The site files will be served at <a href="http://localhost:8081/test-site/">http://localhost:8081/test-site/</a> after the first successful deployment. The directory is empty until Jenkins copies the files.</p>
+            <div class="learn-callout">
+              <p>If port <code>8081</code> is already in use, change the host side of the mapping, for example to <code>-p 8082:80</code>, and use port <code>8082</code> in the verification URL.</p>
+            </div>
+          </section>
+
+          <section class="learn-step" id="share-volume" aria-labelledby="share-volume-title">
+            <h2 id="share-volume-title">4. Share the deployment volume with Jenkins</h2>
+            <p>Jenkins needs the same <code>website_data</code> volume mounted at <code>/var/www/test-site</code>. Stop and remove the current container; the named <code>jenkins_home</code> volume preserves its data.</p>
+            <pre><code>docker stop jenkins
+docker rm jenkins</code></pre>
+            <p>Start Jenkins again with both volumes mounted:</p>
+            <pre><code>docker run -d \
+  --name jenkins \
+  -p 8080:8080 \
+  -p 50000:50000 \
+  -v jenkins_home:/var/jenkins_home \
+  -v website_data:/var/www/test-site \
+  jenkins/jenkins:slim-jdk25</code></pre>
+            <p>Check that the deployment directory is available inside the Jenkins container:</p>
+            <pre><code>docker exec jenkins ls -la /var/www
+docker exec jenkins ls -ln /var/www/test-site</code></pre>
+            <p>If the directory needs to be created or its ownership repaired, run:</p>
+            <pre><code>docker exec -u 0 jenkins mkdir -p /var/www/test-site
+docker exec -u 0 jenkins chown -R jenkins:jenkins /var/www/test-site</code></pre>
+          </section>
+
+          <section class="learn-step" id="create-job" aria-labelledby="create-job-title">
+            <h2 id="create-job-title">5. Create a Jenkins freestyle job</h2>
+            <ol>
+              <li>From the Jenkins dashboard, select <strong>New Item</strong>.</li>
+              <li>Name the job <code>test-site</code>, choose <strong>Freestyle project</strong>, and select <strong>OK</strong>.</li>
+            </ol>
+
+            <h3>Connect the Git repository</h3>
+            <p>Under <strong>Source Code Management</strong>, choose <strong>Git</strong> and enter your repository URL. Set the branch specifier to <code>*/main</code>. For a private repository, select the credentials you added in Jenkins.</p>
+            <figure class="learn-figure">
+              <img src="../../static/imgs/source-code-management.png" alt="Jenkins Git source code management settings for a repository and branch" loading="lazy">
+              <figcaption>Git repository and branch configuration.</figcaption>
+            </figure>
+
+            <h3>Poll for changes</h3>
+            <p>Under <strong>Build Triggers</strong>, enable <strong>Poll SCM</strong>. This schedule checks for repository changes every two minutes:</p>
+            <pre><code>H/2 * * * *</code></pre>
+            <figure class="learn-figure">
+              <img src="../../static/imgs/build-triggers-setup.png" alt="Jenkins build trigger configuration with Poll SCM enabled" loading="lazy">
+              <figcaption>Enable Poll SCM and set the polling schedule.</figcaption>
+            </figure>
+            <div class="learn-callout">
+              <p>SCM polling checks Git for changes; it isn't an immediate GitHub push trigger. A webhook can provide faster builds, but polling is enough for this starter setup.</p>
+            </div>
+
+            <h3>Copy the site files</h3>
+            <p>Add an <strong>Execute shell</strong> build step. Copy only the files and directories that belong on the website, rather than the whole Jenkins workspace:</p>
+            <pre><code>cp -R "$WORKSPACE"/index.html \
+  "$WORKSPACE"/contact.html \
+  "$WORKSPACE"/styles.css \
+  "$WORKSPACE"/learn \
+  "$WORKSPACE"/static \
+  /var/www/test-site/</code></pre>
+            <figure class="learn-figure">
+              <img src="../../static/imgs/build-steps-copy-command.png" alt="Jenkins Execute shell build step configured to copy website files" loading="lazy">
+              <figcaption>The shell build step deploys the site into the shared volume.</figcaption>
+            </figure>
+            <p>Save the job, then select <strong>Build Now</strong>.</p>
+          </section>
+
+          <section class="learn-step" id="verify" aria-labelledby="verify-title">
+            <h2 id="verify-title">6. Verify the deployment</h2>
+            <p>Wait for the first build to succeed, then open <a href="http://localhost:8081/test-site/">http://localhost:8081/test-site/</a>. A successful run should show a green status in the Jenkins job.</p>
+            <figure class="learn-figure">
+              <img src="../../static/imgs/successful-trigger.png" alt="Jenkins dashboard showing a successful website deployment build" loading="lazy">
+              <figcaption>A successful build is visible in the Jenkins dashboard.</figcaption>
+            </figure>
+            <p>To test automatic deployment, edit a site file, commit and push the change to <code>main</code>, wait for the next polling interval (up to two minutes), and refresh the deployed page.</p>
+            <div class="learn-callout">
+              <p>The new learning guide is available at <a href="http://localhost:8081/test-site/learn/jenkins-starter/">http://localhost:8081/test-site/learn/jenkins-starter/</a> after it has been copied and deployed.</p>
+            </div>
+          </section>
+
+          <section class="learn-step" id="troubleshooting" aria-labelledby="troubleshooting-title">
+            <h2 id="troubleshooting-title">Troubleshooting</h2>
+
+            <h3>Jenkins can't find Git or the repository</h3>
+            <ul>
+              <li>Confirm the Git plugin is installed under <strong>Manage Jenkins → Plugins</strong>.</li>
+              <li>Check the repository URL and branch name.</li>
+              <li>For a private repository, check that the job is using valid GitHub credentials.</li>
+            </ul>
+
+            <h3>The deployed page doesn't load</h3>
+            <ul>
+              <li>Confirm the Jenkins build completed successfully.</li>
+              <li>Check the deployed files with <code>docker exec jenkins ls -la /var/www/test-site</code>.</li>
+              <li>Confirm Apache is running with <code>docker ps</code>.</li>
+              <li>Open the URL including the <code>/test-site/</code> path.</li>
+            </ul>
+
+            <h3>The build reports “permission denied”</h3>
+            <p>Reset ownership of the shared directory, then run the job again:</p>
+            <pre><code>docker exec -u 0 jenkins chown -R jenkins:jenkins /var/www/test-site</code></pre>
+
+            <h3>A port is already in use</h3>
+            <p>Choose unused host ports and keep the container-side ports unchanged. For example, use <code>-p 8082:8080</code> for Jenkins or <code>-p 8083:80</code> for Apache. Update the browser URL to match the host port.</p>
+
+            <h3>Useful container commands</h3>
+            <pre><code>docker ps
+docker logs jenkins
+docker logs apache-web
+docker exec jenkins ls -la /var/www/test-site
+docker restart jenkins
+docker restart apache-web</code></pre>
+          </section>
+
+          <section class="learn-step" id="cleanup" aria-labelledby="cleanup-title">
+            <h2 id="cleanup-title">Clean up</h2>
+            <p>When you're finished, remove the containers and their named volumes:</p>
+            <pre><code>docker rm -f jenkins apache-web
+docker volume rm jenkins_home website_data</code></pre>
+            <div class="learn-callout warning">
+              <p><strong>Heads up:</strong> Removing these volumes permanently deletes the saved Jenkins configuration and deployed site files.</p>
+            </div>
+          </section>
+        </article>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      <p>Jenkins Start · A friendly guide to your first build.</p>
+      <div class="footer-links">
+        <a href="../../index.html">Home</a>
+        <a href="../../contact.html">Support</a>
+      </div>
+    </footer>
+  </body>
+</html>
